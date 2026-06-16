@@ -1,0 +1,360 @@
+import time, csv
+
+# Global Variables
+customer_no = 0
+stock_items = {
+    "water": {"price": 130, "stock": 3},
+    "fanta": {"price": 190, "stock": 5},
+    "powerade": {"price": 220, "stock": 2},
+    "twix": {"price": 110, "stock": 6},
+    "snickers": {"price": 90, "stock": 1},
+    "sandwich": {"price": 325, "stock": 5}
+}
+
+
+# Overseer function to control program flow
+def main():
+
+    while True:
+        current_balance = insert_coins()
+
+        if current_balance == 0:
+            restart()
+            continue
+
+        current_balance, totals, customer_receipt = item_selection(current_balance)
+        discount_amount, final_bill, remaining_balance = change_return(current_balance, totals)
+        receipt_request(customer_receipt, discount_amount, final_bill, remaining_balance)
+        restart()
+
+
+# Function to print the menu
+def menu():
+
+    print("\n------ Vending Machine Menu ------")
+    # Printing list of products
+    # Modular as stock_items{} can be increased without breaking this loop
+    for i, (product, details) in enumerate(stock_items.items(), start = 1):
+        print(f"{i}. {product.title()} - £{details['price'] / 100:.2f} ({details['stock']} in stock)")
+    print("----------------------------------")
+
+
+# Flavour function
+def restart():
+    print("\nRestarting for next customer...")
+    time.sleep(1.5)
+
+
+# Handles coin inputs from user
+def insert_coins():
+
+    current_balance = 0
+
+    print("""
+      ##################################
+      # The Legendary Vending Machine! #
+      ##################################
+      """)
+
+    print(f"Current Balance: £{current_balance/100:.2f}\n")
+
+    menu()
+
+    # Coin input loop
+    while True:
+
+        coin_input = input("\nInsert coin (£2, £1, 50p, 20p) or type 'done' to finish: ").lower().strip().strip("£p")
+
+        # Exiting loop if customer has finished inserting coins
+        if coin_input == "done":
+            break
+
+        try:
+            coin = coin_value(coin_input)
+            current_balance += coin
+            print(f"Current balance : £{current_balance/100:.2f}")
+
+        # Rejecting non-numeric entries
+        except ValueError:
+            print("Please insert the accepted coins only!")
+
+    # Checking if any coins were entered, restarting if 0
+    if current_balance == 0:
+        print("No coins entered.") 
+        return 0
+
+    else:
+        return current_balance
+
+
+# Parsing coins on user input
+def coin_value(coin_input):
+
+    if coin_input in {"2", "2.0", "2.00"}:
+        return 200 # Converting inputs into whole pennies
+    
+    elif coin_input in {"1", "1.0", "1.00"}:
+        return 100
+    
+    elif coin_input in {"50", "0.5", "0.50"}:
+        return 50
+    
+    elif coin_input in {"20", "0.2", "0.20"}:
+        return 20   
+    
+    else:
+        raise ValueError
+    
+
+# Handles input validation for numbers/letters on input, item in stock, and enough balance
+def item_selection(current_balance):
+
+    menu()
+
+    # Creating a list of the items available
+    product_list = list(stock_items.keys())
+    customer_receipt = {}
+    totals = {"total_items": 0, "total_spent": 0}
+
+    while True:
+        
+        choice = input("\nSelect an item by name or number, or type 'exit' to quit: ").strip().lower()
+
+        if choice == "exit":
+            break
+
+        else:
+            # Checking if choice is number
+            if choice.isdigit():
+
+                # Convert to int, -1 due to index numbers starting at 0
+                choice = int(choice) - 1
+
+                # Ensuring choice is within index limit of list (0 - max)
+                if 0 <= choice < len(product_list):
+                    selected_item = product_list[choice]
+                    
+                else:
+                    print(f"Invalid number entered - choose between 1 and {len(product_list)}\n")
+                    continue
+
+            elif choice in stock_items:
+                selected_item = choice
+
+            else:
+                print("Invalid item entered.")
+                continue
+
+            # Updating stock levels and customers balance
+            if stock_items[selected_item]['price'] <= current_balance and stock_items[selected_item]['stock'] > 0:
+
+                print(f"Purchased a {selected_item.title()} for £{stock_items[selected_item]['price']/100:.2f}")
+
+                current_balance = update_stock_balance(selected_item, current_balance, totals)
+
+                print(f"Remaining balance: £{current_balance/100:.2f}")
+
+                # Adding to receipt dict
+                receipt_builder(selected_item, customer_receipt)
+
+            # Out of stock
+            elif stock_items[selected_item]['stock'] == 0:
+                print ("Out of Stock")
+                continue
+
+            # Not enough balance
+            else:
+                print("Not enough balance.")
+                print(f"Remaining balance: £{current_balance/100:.2f}")
+                continue
+
+    return current_balance, totals, customer_receipt
+
+
+# Function for updating stock levels, customers balance, and tracking totals
+def update_stock_balance(selected_item, current_balance, totals):
+
+    # Updating stock levels and customers balance
+    stock_items[selected_item]['stock'] -= 1
+    current_balance -= stock_items[selected_item]['price']
+
+    # Tracking total items and total spent
+    totals["total_items"] += 1
+    totals["total_spent"] += stock_items[selected_item]['price']
+
+    return current_balance
+
+
+# Function for adding sold items to receipt dictionary
+def receipt_builder(selected_item, customer_receipt):
+
+    if selected_item in customer_receipt:
+        customer_receipt[selected_item]['quantity'] += 1
+ 
+    else:
+        customer_receipt[selected_item] = {'price':stock_items[selected_item]['price'], 'quantity':1}
+
+    return
+
+
+# Does the customer want a receipt?
+def receipt_request(customer_receipt, discount_amount, final_bill, remaining_balance):
+    while True:
+        receipt_request = input("\nWould you like a receipt? Y/N ").strip().lower()       
+
+        if receipt_request == "y":
+            write_receipt_csv(customer_receipt, discount_amount, final_bill, remaining_balance)
+            print("\nReceipt saved to folder.")
+            break
+
+        elif receipt_request == "n":
+            print("Receipt not requested.")
+            break
+        
+        else:
+            print ("Invalid choice. Please enter Y or N.")
+
+
+# Function to create the receipt.csv file
+def write_receipt_csv(customer_receipt, discount_amount, final_bill, remaining_balance):
+    # Name of .csv file, with customer number
+    filename = f"receipt_{customer_no}.csv"
+
+    # Creating/Overwriting existing file
+    with open(filename, "w") as f:
+        csv_writer = csv.writer(f)
+
+        # Writing column headers
+        csv_writer.writerow([
+            "Order Number", 
+            "Item", 
+            "Quantity", 
+            "Unit Price",
+            "Total Unit Price", 
+            "Discount Amount", 
+            "Total Spend", 
+            "Remaining Balance"
+        ])
+
+        # Extracting the items bought and quantities, new row per item
+        for product_name, value in customer_receipt.items():
+
+            # Writing rows on csv file
+            csv_writer.writerow([
+                customer_no,
+                product_name,
+                value['quantity'],
+                f"{value['price']/100:.2f}",
+                f"{(value['price'] * value['quantity'])/100:.2f}",
+                f"{discount_amount/100:.2f}",
+                f"{final_bill/100:.2f}",
+                f"{remaining_balance/100:.2f}"
+            ])
+
+
+# Calculating final return balance with discounts
+def change_return(remaining_balance, totals):
+
+    global customer_no
+
+    # Incrementing customer number to identify odd customers
+    customer_no += 1
+
+    returnable_coins = {"£2":0, "£1":0, "50p":0, "20p":0}
+    coin_values = {"£2": 200, "£1": 100, "50p": 50, "20p": 20}
+
+    # Printing starting balance and total spent
+    max_balance = remaining_balance + totals["total_spent"]
+    print(f"\nInitial Balance: £{max_balance/100:.2f}")
+    print(f"Total Spent: £{totals['total_spent']/100:.2f}\n")
+
+    # Getting discount amount and subtracting from total spent
+    discount_amount, final_bill = promo_discount(totals)
+
+    # Adding discount amount to remaining balance to return correct change
+    coin_return = discount_amount + remaining_balance
+
+    # Adding £1 if odd numbered customer and they spent over £2
+    if (customer_no % 2 == 1) and (totals["total_spent"] > 200):
+        coin_return += 100
+        print(f"Customer Number: {customer_no}!\n")
+        print ("£1 added to change for being an odd customer!\n")
+
+    # Calculating each coin total and printing
+    calculate_coins(returnable_coins, coin_return)
+    change_return_print(returnable_coins)
+
+    # Multiplying dict values and summing products
+    change_total = sum(returnable_coins[i] * coin_values[i] for i in returnable_coins)
+
+    print(f"Change Dispensed: £{change_total/100:.2f}")
+
+    return discount_amount, final_bill, remaining_balance
+
+
+# Function for calculating discounts
+def promo_discount(totals):
+
+    price = totals["total_spent"]
+
+    # 15% discount for spending more than £7
+    if price > 700:
+        discount_amount = (price * 15) // 100
+        final_bill = price - discount_amount
+        print(f"15% Discount applied! Final bill is £{final_bill/100:.2f}\n")
+        return discount_amount, final_bill 
+
+    # 10% discount for spending more than £5
+    elif 500 < price <= 700:
+        discount_amount = (price * 10) // 100
+        final_bill = price - discount_amount
+        print(f"10% Discount applied! Final bill is £{final_bill/100:.2f}\n")
+        return discount_amount, final_bill
+
+    # 5% discount for 3 or more items
+    elif totals["total_items"] >= 3:
+        discount_amount = (price * 5) // 100
+        final_bill = price - discount_amount
+        print(f"5% Discount applied! Final bill is £{final_bill/100:.2f}\n")
+        return discount_amount, final_bill
+
+    return 0, price
+
+
+# Calculating how many of each coin is returned
+def calculate_coins(returnable_coins, coin_return):
+
+    if coin_return // 200 != 0:
+        returnable_coins["£2"] = (coin_return // 200)
+        coin_return -= returnable_coins["£2"] * 200
+
+    if coin_return // 100 != 0:
+        returnable_coins["£1"] = (coin_return // 100)
+        coin_return -= returnable_coins["£1"] * 100
+
+    if coin_return // 50 != 0:
+        returnable_coins["50p"] = (coin_return // 50)
+        coin_return -= returnable_coins["50p"] * 50
+
+    if coin_return // 20 != 0:
+        returnable_coins["20p"] = (coin_return // 20)
+        coin_return -= returnable_coins["20p"] * 20
+
+
+# Printing how many coins are returned
+def change_return_print(coins):
+    
+    if coins["£2"] > 0:
+        print (f"Dispensed {coins['£2']} x £2 coin(s)")
+
+    if coins["£1"] > 0:
+        print (f"Dispensed {coins['£1']} x £1 coin(s)")
+
+    if coins["50p"] > 0:
+        print (f"Dispensed {coins['50p']} x 50p coin(s)")
+
+    if coins["20p"] > 0:
+        print (f"Dispensed {coins['20p']} x 20p coin(s)")
+
+
+main()
